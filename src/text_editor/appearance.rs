@@ -23,11 +23,11 @@ fn editor_theme(mut config: ThemeConfig, dark: bool) -> ThemeConfig {
     config.shadow = Some(false);
     let (paper, chrome, foreground, muted, border, accent, selection) = if dark {
         (
-            "#202127", "#282A31", "#DCE0E8", "#A0A7B5", "#363942", "#8BAAF0", "#354568",
+            "#202127", "#282A31", "#DCE0E8", "#A0A7B5", "#363942", "#8BAAF0", "#3D5278",
         )
     } else {
         (
-            "#FAFAFC", "#F0F1F5", "#303540", "#666E7D", "#DDE0E7", "#4269B2", "#DCE7FA",
+            "#FAFAFC", "#F0F1F5", "#303540", "#666E7D", "#DDE0E7", "#4269B2", "#C5D8F5",
         )
     };
     let colors = &mut config.colors;
@@ -52,7 +52,7 @@ fn editor_theme(mut config: ThemeConfig, dark: bool) -> ThemeConfig {
     let color = |hex: u32| rgb(hex).into();
     highlight.editor_background = Some(color(if dark { 0x202127 } else { 0xFAFAFC }));
     highlight.editor_foreground = Some(color(if dark { 0xDCE0E8 } else { 0x303540 }));
-    highlight.editor_active_line = Some(color(if dark { 0x282B34 } else { 0xF0F1F6 }));
+    highlight.editor_active_line = Some(color(if dark { 0x272A33 } else { 0xF3F4F7 }));
     highlight.editor_line_number = Some(color(if dark { 0x8B93A3 } else { 0x747C8A }));
     highlight.editor_active_line_number = highlight.editor_foreground;
     let style = |light: &str, dark_hex: &str| {
