@@ -1,7 +1,8 @@
 //! 文档模型：保存文件元数据与编辑修订，不复制 EditorState 的文本。
+pub(super) use super::brackets::SharedBracketIndex;
 pub(super) use super::encoding::Encoding;
 use super::file_io::FileFingerprint;
-use gpui_kit::component::input::EditorState;
+use gpui_kit::component::input::{EditorState, RangeDecorationCollection};
 use gpui_kit::{Entity, SharedString};
 use std::path::PathBuf;
 
@@ -108,6 +109,10 @@ pub(super) struct Document {
     pub(super) title: SharedString,
     /// 这个标签独占的编辑器实体。正文只放在这里，不在文档里再复制一份。
     pub(super) editor: Entity<EditorState>,
+    /// 高亮器解析出的括号索引，光标提示和工作区共享同一份结果。
+    pub(super) brackets: SharedBracketIndex,
+    /// 光标附近配对括号的背景提示。
+    pub(super) bracket_decorations: RangeDecorationCollection,
     #[allow(dead_code)] // Consumed by the later per-document settings workflow.
     pub(super) settings: EditorSettings,
     pub(super) search: SearchSession,

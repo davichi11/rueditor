@@ -1,6 +1,7 @@
 //! 编辑器初始化和窗口生命周期。
 
 mod appearance;
+mod brackets;
 mod chrome;
 mod document;
 mod editor;

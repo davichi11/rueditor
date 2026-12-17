@@ -143,6 +143,23 @@ impl Workspace {
         self.goto_line(id, input, window, cx)
     }
 
+    /// 测试用的括号索引与光标配对装饰查询入口。
+    pub(crate) fn document_bracket_token_count_for_test(&self, id: DocumentId) -> usize {
+        self.document(id)
+            .map(|document| document.brackets.borrow().token_count())
+            .unwrap_or_default()
+    }
+
+    pub(crate) fn document_bracket_decorations_for_test(
+        &self,
+        id: DocumentId,
+        cx: &App,
+    ) -> Vec<std::ops::Range<usize>> {
+        self.document(id)
+            .map(|document| document.bracket_decorations.get_ranges(cx))
+            .unwrap_or_default()
+    }
+
     pub(crate) fn document_cursor_for_test(&self, id: DocumentId, cx: &App) -> Option<(u32, u32)> {
         self.document(id).map(|document| {
             let position = document.editor.read(cx).cursor_position();

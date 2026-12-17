@@ -1,7 +1,43 @@
 //! 工作区外观：颜色只在这里定义，视图统一读取语义主题。
+use gpui_kit::component::input::HighlightStyleResolver;
 use gpui_kit::component::theme::{Theme, ThemeConfig};
 use gpui_kit::*;
 use std::rc::Rc;
+
+/// Rainbow 括号按嵌套层级轮换的语法角色。直接复用当前主题的语法颜色，
+/// 浅色和深色主题都沿用已有的对比度；相邻层取不同角色即可区分。
+pub(super) const RAINBOW_ROLES: &[&str] = &[
+    "keyword",
+    "function",
+    "string",
+    "number",
+    "type",
+    "property",
+    "variable.special",
+    "constructor",
+];
+
+/// 取某一嵌套层级的括号颜色。角色缺失时顺延，避免没有颜色可用。
+pub(super) fn rainbow_style(
+    depth: usize,
+    resolver: &dyn HighlightStyleResolver,
+) -> HighlightStyle {
+    for offset in 0..RAINBOW_ROLES.len() {
+        let role = RAINBOW_ROLES[(depth + offset) % RAINBOW_ROLES.len()];
+        if let Some(color) = resolver.style(role).and_then(|style| style.color) {
+            return HighlightStyle {
+                color: Some(color),
+                ..Default::default()
+            };
+        }
+    }
+    HighlightStyle::default()
+}
+
+/// 光标处配对括号的提示底色，跟随主题的选区颜色。
+pub(super) fn matching_bracket_color(theme: &Theme) -> Hsla {
+    theme.selection
+}
 
 pub(super) fn init(cx: &mut App) {
     let theme = Theme::global_mut(cx);
@@ -23,11 +59,11 @@ fn editor_theme(mut config: ThemeConfig, dark: bool) -> ThemeConfig {
     config.shadow = Some(false);
     let (paper, chrome, foreground, muted, border, accent, selection) = if dark {
         (
-            "#202127", "#282A31", "#DCE0E8", "#A0A7B5", "#363942", "#8BAAF0", "#3D5278",
+            "#202127", "#282A31", "#DCE0E8", "#A0A7B5", "#363942", "#8BAAF0", "#3C5FA0",
         )
     } else {
         (
-            "#FAFAFC", "#F0F1F5", "#303540", "#666E7D", "#DDE0E7", "#4269B2", "#C5D8F5",
+            "#FAFAFC", "#F0F1F5", "#303540", "#666E7D", "#DDE0E7", "#4269B2", "#98BFEF",
         )
     };
     let colors = &mut config.colors;

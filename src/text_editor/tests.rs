@@ -1209,6 +1209,53 @@ async fn toggling_folding_keeps_text_and_dirty_state(cx: &mut TestAppContext) {
 }
 
 #[gpui_kit::test]
+async fn json_brackets_are_analyzed_and_cursor_pair_gets_decorated(cx: &mut TestAppContext) {
+    cx.update(gpui_kit::init);
+    let mut view = None;
+    let handle = cx.open_window(size(px(720.), px(480.)), |window, cx| {
+        let workspace = cx.new(|cx| Workspace::new(window, cx));
+        view = Some(workspace.clone());
+        Root::new(workspace, window, cx)
+    });
+    let view = view.unwrap();
+    let text = "{\n\t\"p\": {\n\t\t\"rename\": [1]\n\t}\n}";
+
+    cx.update_window(handle.into(), |_, window, cx| {
+        view.update(cx, |workspace, cx| {
+            let id = workspace.active_document_id();
+            workspace.set_document_language_for_test(id, "json", cx);
+            workspace.set_document_value(id, text, window, cx);
+        });
+        window.render_frame(cx);
+    })
+    .unwrap();
+
+    cx.update(|cx| {
+        let workspace = view.read(cx);
+        let id = workspace.active_document_id();
+        assert_eq!(workspace.document_bracket_token_count_for_test(id), 6);
+    });
+
+    cx.update_window(handle.into(), |_, window, cx| {
+        view.update(cx, |workspace, cx| {
+            let id = workspace.active_document_id();
+            workspace.set_document_cursor_for_test(id, 0, window, cx);
+        });
+        window.render_frame(cx);
+    })
+    .unwrap();
+
+    cx.update(|cx| {
+        let workspace = view.read(cx);
+        let id = workspace.active_document_id();
+        assert_eq!(
+            workspace.document_bracket_decorations_for_test(id, cx),
+            [0..1, text.len() - 1..text.len()]
+        );
+    });
+}
+
+#[gpui_kit::test]
 async fn yaml_editor_installs_fold_candidates_for_each_indented_mapping(cx: &mut TestAppContext) {
     cx.update(gpui_kit::init);
     let mut view = None;

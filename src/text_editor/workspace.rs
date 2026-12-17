@@ -10,13 +10,18 @@ mod test_support;
 mod view;
 
 use super::{
+    appearance,
+    brackets::BracketIndex,
     document::{Document, DocumentId, EditorSettings, Encoding, Newline},
     editor,
 };
-use gpui_kit::component::input::{EditorState, FoldRange, InputEvent, InputState};
+use gpui_kit::component::ActiveTheme;
+use gpui_kit::component::input::{
+    EditorState, FoldRange, InputEvent, InputState, RangeDecoration, RangeDecorationStyle,
+};
 use gpui_kit::*;
 use settings::apply_editor_settings;
-use std::{collections::HashSet, path::PathBuf};
+use std::{cell::RefCell, collections::HashSet, path::PathBuf, rc::Rc};
 
 /// 主窗口中的多文档状态。
 pub(super) struct Workspace {
@@ -126,6 +131,8 @@ impl Workspace {
         let id = DocumentId(self.next_document_id);
         self.next_document_id += 1;
         let language = editor::language_for_document(path.as_deref(), &text);
+        let brackets = Rc::new(RefCell::new(BracketIndex::default()));
+        let factory = super::syntax::factory(brackets.clone());
         let editor = cx.new(|cx| {
             let mut state = EditorState::new(window, cx)
                 .language(language)
@@ -133,8 +140,11 @@ impl Workspace {
                 // its handlers instead of opening a second component panel.
                 .searchable(false)
                 .folding(true);
-            state.set_highlighter_factory(super::syntax::factory(), cx);
+            state.set_highlighter_factory(factory, cx);
             state.default_value(text)
+        });
+        let bracket_decorations = editor.update(cx, |state, cx| {
+            state.create_range_decorations_collection(Vec::new(), cx)
         });
         let settings = EditorSettings::default();
         editor.update(cx, |state, cx| {
@@ -152,12 +162,13 @@ impl Workspace {
         let observed_id = id;
         self._subscriptions.push((
             observed_id,
-            cx.observe(&editor, move |this, _, cx| {
+            cx.observe(&editor, move |this, editor, cx| {
                 if this
                     .documents
                     .iter()
                     .any(|document| document.id == observed_id)
                 {
+                    this.refresh_bracket_decorations(observed_id, &editor, cx);
                     cx.notify();
                 }
             }),
@@ -201,6 +212,8 @@ impl Workspace {
             path,
             title: title.into(),
             editor,
+            brackets,
+            bracket_decorations,
             settings,
             search: super::document::SearchSession::default(),
             language: language.into(),
@@ -260,6 +273,49 @@ impl Workspace {
                 state.focus(window, cx);
             });
         }
+    }
+
+    /// 光标紧邻括号时用背景色提示配对括号；有选区或索引过期时清空提示。
+    fn refresh_bracket_decorations(
+        &self,
+        id: DocumentId,
+        editor: &Entity<EditorState>,
+        cx: &mut Context<Self>,
+    ) {
+        let Some(document) = self.document(id) else {
+            return;
+        };
+        let (cursor, text_len, selecting) = {
+            let state = editor.read(cx);
+            (
+                state.cursor(),
+                state.text().len(),
+                !state.selected_range().is_empty(),
+            )
+        };
+        let ranges = if selecting {
+            Vec::new()
+        } else {
+            document
+                .brackets
+                .borrow()
+                .matching_ranges(text_len, cursor)
+        };
+        // `set` always notifies; skip identical ranges or observing the editor
+        // would notify itself forever.
+        if ranges == document.bracket_decorations.get_ranges(cx) {
+            return;
+        }
+        let color = appearance::matching_bracket_color(cx.theme());
+        let decorations = ranges
+            .into_iter()
+            .map(|range| {
+                RangeDecoration::new(range)
+                    .with_style(RangeDecorationStyle::Fill)
+                    .with_color(color)
+            })
+            .collect();
+        document.bracket_decorations.set(decorations, cx);
     }
 
     /// 按稳定 ID 查找文档。标签重排后下标会变，调用方不要缓存下标。

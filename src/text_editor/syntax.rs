@@ -1,4 +1,8 @@
 //! 编辑器语法适配：保留组件高亮，按语言结构生成折叠候选。
+use super::{
+    appearance,
+    brackets::{self, SharedBracketIndex},
+};
 use gpui_kit::component::{
     highlighter::{LanguageRegistry, SyntaxHighlighter},
     input::{
@@ -14,8 +18,8 @@ use std::{
     time::Duration,
 };
 
-pub(super) fn factory() -> InputHighlighterFactory {
-    Rc::new(|language| {
+pub(super) fn factory(brackets: SharedBracketIndex) -> InputHighlighterFactory {
+    Rc::new(move |language| {
         LanguageRegistry::singleton()
             .language(language)?
             .language
@@ -30,6 +34,7 @@ pub(super) fn factory() -> InputHighlighterFactory {
                 needed: false,
             })),
             cached_folds: Rc::new(RefCell::new(Vec::new())),
+            brackets: brackets.clone(),
         }))
     })
 }
@@ -40,6 +45,7 @@ struct EditorSyntax {
     worker_active: Rc<Cell<bool>>,
     request: Rc<RefCell<ParseRequest>>,
     cached_folds: Rc<RefCell<Vec<FoldRange>>>,
+    brackets: SharedBracketIndex,
 }
 
 struct ParseRequest {
@@ -104,7 +110,13 @@ impl InputHighlighter for EditorSyntax {
         }
         if completed {
             if changed {
-                *self.cached_folds.borrow_mut() = fold_ranges(&self.inner.borrow());
+                let inner = self.inner.borrow();
+                *self.cached_folds.borrow_mut() = fold_ranges(&inner);
+                *self.brackets.borrow_mut() = brackets::analyze(
+                    inner.language().as_ref(),
+                    inner.tree(),
+                    &inner.text().to_string(),
+                );
             }
             // Base's incremental candidate merge retains enclosing ranges whose
             // header wasn't edited. Replace the complete semantic set after
@@ -126,6 +138,7 @@ impl InputHighlighter for EditorSyntax {
             let request = self.request.clone();
             let active = self.worker_active.clone();
             let cached_folds = self.cached_folds.clone();
+            let brackets = self.brackets.clone();
             self.pending = Some(cx.spawn_in(window, async move |entity, cx| {
                 cx.background_executor()
                     .timer(Duration::from_millis(150))
@@ -140,13 +153,18 @@ impl InputHighlighter for EditorSyntax {
                     };
                     let parse_text = snapshot.clone();
                     let parse_language = language.clone();
-                    let (parsed, folds) = cx
+                    let (parsed, folds, parsed_brackets) = cx
                         .background_executor()
                         .spawn(async move {
                             let mut parsed = SyntaxHighlighter::new(&parse_language);
                             parsed.update(None, &parse_text, None);
                             let folds = fold_ranges(&parsed);
-                            (parsed, folds)
+                            let parsed_brackets = brackets::analyze(
+                                parsed.language().as_ref(),
+                                parsed.tree(),
+                                &parsed.text().to_string(),
+                            );
+                            (parsed, folds, parsed_brackets)
                         })
                         .await;
                     if request.borrow().version != version {
@@ -159,6 +177,7 @@ impl InputHighlighter for EditorSyntax {
                         }
                         *inner.borrow_mut() = parsed;
                         *cached_folds.borrow_mut() = folds.clone();
+                        *brackets.borrow_mut() = parsed_brackets;
                         state.apply_highlighter_fold_candidates(folds, cx);
                     });
                     request.borrow_mut().needed = false;
@@ -174,7 +193,22 @@ impl InputHighlighter for EditorSyntax {
         range: &Range<usize>,
         resolver: &dyn HighlightStyleResolver,
     ) -> Vec<(Range<usize>, HighlightStyle)> {
-        self.inner.borrow().styles(range, resolver)
+        let inner = self.inner.borrow();
+        let base = inner.styles(range, resolver);
+        let overrides = {
+            let brackets = self.brackets.borrow();
+            brackets
+                .tokens_in(inner.text().len(), range)
+                .iter()
+                .map(|token| {
+                    (
+                        token.range.clone(),
+                        appearance::rainbow_style(token.depth, resolver),
+                    )
+                })
+                .collect::<Vec<_>>()
+        };
+        brackets::overlay_styles(range, base, &overrides)
     }
     fn fold_ranges(&self, _: &Rope) -> Vec<FoldRange> {
         self.cached_folds.borrow().clone()
@@ -187,6 +221,46 @@ impl InputHighlighter for EditorSyntax {
         let first = folds.partition_point(|fold| fold.start_line < start);
         let last = folds.partition_point(|fold| fold.start_line <= end);
         folds[first..last].to_vec()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use gpui_kit::component::highlighter::HighlightTheme;
+
+    #[test]
+    fn json_styles_return_rainbow_colors_for_nested_brackets() {
+        let text = r#"{"a": {"b": [1]}}"#;
+        let mut highlighter = SyntaxHighlighter::new("json");
+        assert!(highlighter.update(None, &Rope::from(text), None));
+        let index = brackets::analyze("json", highlighter.tree(), text);
+        let syntax = EditorSyntax {
+            inner: Rc::new(RefCell::new(highlighter)),
+            pending: None,
+            worker_active: Rc::new(Cell::new(false)),
+            request: Rc::new(RefCell::new(ParseRequest {
+                text: Rope::new(),
+                version: 0,
+                needed: false,
+            })),
+            cached_folds: Rc::new(RefCell::new(Vec::new())),
+            brackets: Rc::new(RefCell::new(index)),
+        };
+        let resolver = HighlightTheme::default_light();
+        let styles = syntax.styles(&(0..text.len()), resolver.as_ref());
+        for (byte, depth) in [(0, 0), (6, 1), (12, 2)] {
+            let style = styles
+                .iter()
+                .find(|(range, _)| range.contains(&byte))
+                .map(|(_, style)| *style)
+                .expect("bracket byte is covered by a style run");
+            assert_eq!(
+                style.color,
+                appearance::rainbow_style(depth, resolver.as_ref()).color,
+                "byte {byte} depth {depth}"
+            );
+        }
     }
 }
 

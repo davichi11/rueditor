@@ -55,6 +55,9 @@ impl Workspace {
             return;
         }
         document.language = language.into();
+        // 旧语言的分组和配对偏移不能沿用到新语言。
+        document.brackets.borrow_mut().clear();
+        document.bracket_decorations.clear(cx);
         document.editor.update(cx, |state, cx| {
             state.set_highlighter(language, cx);
         });
